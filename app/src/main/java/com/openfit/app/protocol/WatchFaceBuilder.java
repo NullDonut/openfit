@@ -2,6 +2,7 @@ package com.openfit.app.protocol;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.CRC32;
 
 /**
  * Builds a ZhBracelet "DIY" dial for the ColorFit Ultra Buzz from a bundled raw template plus a
@@ -202,11 +203,11 @@ public final class WatchFaceBuilder {
             int off = i * BLOCK_BYTES;
             int length = Math.min(BLOCK_BYTES, raw.length - off);
             int compressed = Lzo1x.compress(raw, off, length, scratch, 0, dict);
-            if (compressed >= 0x8000) {
-                throw new IllegalStateException("a dial block compressed past the 15-bit size field");
-            }
-            lengths[i] = compressed;
-            storedTotal += compressed;
+            // ponytail: store raw when LZO doesn't shrink so blocks never exceed 4096 B.
+            boolean shrink = compressed < length;
+            int stored = shrink ? compressed : length;
+            lengths[i] = shrink ? (compressed | 0x8000) : length;
+            storedTotal += stored;
         }
         if (storedTotal > Integer.MAX_VALUE - header) {
             throw new IllegalStateException("the dial is too large to wrap");
@@ -217,10 +218,9 @@ public final class WatchFaceBuilder {
         out[1] = (byte) 0xaf;
         out[2] = (byte) 0xaf;
         out[3] = 0x02;
-        putLe32(out, 4, raw.length);       // raw length
-        putLe32(out, 8, 0);                // raw CRC (the watch does not check it)
-        putLe32(out, 12, (int) storedTotal); // total compressed block length
-        putLe32(out, 16, 0);               // stored CRC (not checked)
+        putLe32(out, 4, raw.length);
+        putLe32(out, 8, crc32(raw, 0, raw.length));
+        putLe32(out, 12, (int) storedTotal);
         putLe32(out, 20, 0);
         out[24] = (byte) blocks;
         out[25] = (byte) (blocks >> 8);
@@ -230,15 +230,28 @@ public final class WatchFaceBuilder {
             int off = i * BLOCK_BYTES;
             int length = Math.min(BLOCK_BYTES, raw.length - off);
             int p = BuzzUpload.DIAL_HEADER_BYTES + 2 * i;
-            int compressed = Lzo1x.compress(raw, off, length, out, at, dict);
-            if (compressed != lengths[i]) {
-                throw new IllegalStateException("LZO output changed between passes");
+            int entry = lengths[i];
+            int stored = entry & 0x7fff;
+            if ((entry & 0x8000) != 0) {
+                int compressed = Lzo1x.compress(raw, off, length, out, at, dict);
+                if (compressed != stored) {
+                    throw new IllegalStateException("LZO output changed between passes");
+                }
+            } else {
+                System.arraycopy(raw, off, out, at, length);
             }
-            out[p] = (byte) (compressed | 0x8000); // bit15 set: the watch inflates this block
-            out[p + 1] = (byte) ((compressed | 0x8000) >> 8);
-            at += compressed;
+            out[p] = (byte) entry;
+            out[p + 1] = (byte) (entry >> 8);
+            at += stored;
         }
+        putLe32(out, 16, crc32(out, header, (int) storedTotal));
         return out;
+    }
+
+    private static int crc32(byte[] data, int off, int len) {
+        CRC32 crc = new CRC32();
+        crc.update(data, off, len);
+        return (int) crc.getValue();
     }
 
     private static void putLe32(byte[] out, int at, int value) {

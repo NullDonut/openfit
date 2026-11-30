@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Random;
+import java.util.zip.CRC32;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -28,8 +29,8 @@ public class WatchFaceBuilderTest {
         assertEquals("magic", 0xaf, dial[0] & 0xff);
         assertEquals(0x02, dial[3] & 0xff);
         assertEquals(486752, le32(dial, 4));   // raw length
-        assertEquals(0, le32(dial, 8));        // raw CRC (not checked)
-        assertEquals(0, le32(dial, 16));       // stored CRC (not checked)
+        assertEquals(crc32(raw, 0, raw.length), le32(dial, 8));
+        assertEquals(crc32(dial, header, stored), le32(dial, 16));
         assertEquals(0, le32(dial, 20));
         assertEquals(blocks, le16(dial, 24));
 
@@ -46,7 +47,7 @@ public class WatchFaceBuilderTest {
         assertArrayEquals(raw, unwrap(dial));
     }
 
-    @Test public void incompressibleBlocksAreStillCompressedAndRoundTrip() {
+    @Test public void incompressibleBlocksAreStoredRawAndRoundTrip() {
         byte[] raw = new byte[5000]; // two blocks; the second is short
         new Random(424242).nextBytes(raw);
         byte[] dial = WatchFaceBuilder.wrap(raw);
@@ -55,9 +56,8 @@ public class WatchFaceBuilderTest {
         assertEquals(2, blocks);
         for (int i = 0; i < blocks; i++) {
             int flag = le16(dial, 26 + 2 * i);
-            assertTrue("block " + i + " must be marked LZO", (flag & 0x8000) != 0);
+            assertEquals("block " + i + " must be stored raw", 0, flag & 0x8000);
         }
-        // Even when a block grows, the container stays self-consistent and decodes exactly.
         assertTrue(BuzzUpload.isDialContainer(dial));
         assertArrayEquals(raw, unwrap(dial));
     }
@@ -250,5 +250,11 @@ public class WatchFaceBuilderTest {
                 | ((data[offset + 1] & 0xff) << 8)
                 | ((data[offset + 2] & 0xff) << 16)
                 | ((data[offset + 3] & 0xff) << 24);
+    }
+
+    private static int crc32(byte[] data, int offset, int length) {
+        CRC32 crc = new CRC32();
+        crc.update(data, offset, length);
+        return (int) crc.getValue();
     }
 }
