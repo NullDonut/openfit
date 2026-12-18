@@ -28,8 +28,8 @@ public class WatchFaceBuilderTest {
         assertEquals("magic", 0xaf, dial[0] & 0xff);
         assertEquals(0x02, dial[3] & 0xff);
         assertEquals(486752, le32(dial, 4));   // raw length
-        assertEquals(0, le32(dial, 8));        // raw CRC (not checked)
-        assertEquals(0, le32(dial, 16));       // stored CRC (not checked)
+        assertEquals(WatchFaceBuilder.dialCrc32(raw, 0, raw.length), le32(dial, 8));
+        assertEquals(WatchFaceBuilder.dialCrc32(dial, header, stored), le32(dial, 16));
         assertEquals(0, le32(dial, 20));
         assertEquals(blocks, le16(dial, 24));
 
