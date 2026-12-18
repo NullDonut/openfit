@@ -161,7 +161,8 @@ public class WatchFaceBuilderTest {
         }
         byte[] ok = new byte[WatchFaceBuilder.BACKGROUND_OFFSET + WatchFaceBuilder.BACKGROUND_BYTES];
         try {
-            WatchFaceBuilder.build(ok, new int[pixels], 320, 384);
+            WatchFaceBuilder.build(ok, new int[pixels],
+                    WatchFaceBuilder.BACKGROUND_WIDTH, WatchFaceBuilder.BACKGROUND_HEIGHT - 1);
             fail("a wrongly sized photo must be rejected");
         } catch (IllegalArgumentException expected) {
             // ok

@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p><b>Where the background lives.</b> The template is the raw (uncompressed) dial that
  * {@code LzoUtils.mergeDialFile} wraps into a container. Its images are a packed atlas; the
  * full-screen backdrop is a {@value #BACKGROUND_WIDTH}&times;{@value #BACKGROUND_HEIGHT} image of
- * little-endian RGB565 starting at {@code 0x27000}. The two big-endian {@code u16} fields at
- * {@code 0x82}/{@code 0x84} in the raw header are {@code 320}/{@code 385}, matching this region
- * exactly (320 * 385 * 2 = {@value #BACKGROUND_BYTES} bytes).
+ * little-endian RGB565 starting at {@code 0x00f928}. The two big-endian {@code u16} fields at
+ * {@code 0x82}/{@code 0x84} in the raw header are {@code 240}/{@code 280}, matching this region
+ * exactly (240 * 280 * 2 = {@value #BACKGROUND_BYTES} bytes).
  *
  * <p><b>Container format</b> (everything little-endian), byte-for-byte the layout
  * {@code LzoUtils.mergeDialFile} emits:
@@ -48,11 +48,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class WatchFaceBuilder {
     /** Byte offset of the full-screen background image inside the raw dial. */
-    public static final int BACKGROUND_OFFSET = 0x27000;
+    public static final int BACKGROUND_OFFSET = 0x00f928;
     /** Background image width in pixels. */
-    public static final int BACKGROUND_WIDTH = 320;
+    public static final int BACKGROUND_WIDTH = 240;
     /** Background image height in pixels. */
-    public static final int BACKGROUND_HEIGHT = 385;
+    public static final int BACKGROUND_HEIGHT = 280;
     /** Background image size in bytes (RGB565, two bytes per pixel). */
     public static final int BACKGROUND_BYTES = BACKGROUND_WIDTH * BACKGROUND_HEIGHT * 2;
     /** Raw dial is cut into blocks of this size before wrapping. */
