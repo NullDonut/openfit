@@ -6,7 +6,6 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Random;
-import java.util.zip.CRC32;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -29,8 +28,8 @@ public class WatchFaceBuilderTest {
         assertEquals("magic", 0xaf, dial[0] & 0xff);
         assertEquals(0x02, dial[3] & 0xff);
         assertEquals(486752, le32(dial, 4));   // raw length
-        assertEquals(crc32(raw, 0, raw.length), le32(dial, 8));
-        assertEquals(crc32(dial, header, stored), le32(dial, 16));
+        assertEquals(0, le32(dial, 8));        // raw CRC (not checked)
+        assertEquals(0, le32(dial, 16));       // stored CRC (not checked)
         assertEquals(0, le32(dial, 20));
         assertEquals(blocks, le16(dial, 24));
 
@@ -287,11 +286,5 @@ public class WatchFaceBuilderTest {
                 | ((data[offset + 1] & 0xff) << 8)
                 | ((data[offset + 2] & 0xff) << 16)
                 | ((data[offset + 3] & 0xff) << 24);
-    }
-
-    private static int crc32(byte[] data, int offset, int length) {
-        CRC32 crc = new CRC32();
-        crc.update(data, offset, length);
-        return (int) crc.getValue();
     }
 }

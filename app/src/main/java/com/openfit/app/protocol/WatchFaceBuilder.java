@@ -2,7 +2,6 @@ package com.openfit.app.protocol;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.zip.CRC32;
 
 /**
  * Builds a ZhBracelet "DIY" dial for the ColorFit Ultra Buzz from a bundled raw template plus a
@@ -220,8 +219,9 @@ public final class WatchFaceBuilder {
         out[2] = (byte) 0xaf;
         out[3] = 0x02;
         putLe32(out, 4, raw.length);
-        putLe32(out, 8, crc32(raw, 0, raw.length));
+        putLe32(out, 8, 0);
         putLe32(out, 12, (int) storedTotal);
+        putLe32(out, 16, 0);
         putLe32(out, 20, 0);
         out[24] = (byte) blocks;
         out[25] = (byte) (blocks >> 8);
@@ -239,7 +239,6 @@ public final class WatchFaceBuilder {
             out[p + 1] = (byte) ((compressed | 0x8000) >> 8);
             at += compressed;
         }
-        putLe32(out, 16, crc32(out, header, (int) storedTotal));
         return out;
     }
 
@@ -292,12 +291,6 @@ public final class WatchFaceBuilder {
             raw[p] = (byte) v;
             raw[p + 1] = (byte) (v >> 8);
         }
-    }
-
-    private static int crc32(byte[] data, int off, int len) {
-        CRC32 crc = new CRC32();
-        crc.update(data, off, len);
-        return (int) crc.getValue();
     }
 
     private static void putLe32(byte[] out, int at, int value) {
