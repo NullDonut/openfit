@@ -47,7 +47,7 @@ public class WatchFaceBuilderTest {
         assertArrayEquals(raw, unwrap(dial));
     }
 
-    @Test public void incompressibleBlocksAreStoredRawAndRoundTrip() {
+    @Test public void incompressibleBlocksAreStillCompressedAndRoundTrip() {
         byte[] raw = new byte[5000]; // two blocks; the second is short
         new Random(424242).nextBytes(raw);
         byte[] dial = WatchFaceBuilder.wrap(raw);
@@ -56,10 +56,46 @@ public class WatchFaceBuilderTest {
         assertEquals(2, blocks);
         for (int i = 0; i < blocks; i++) {
             int flag = le16(dial, 26 + 2 * i);
-            assertEquals("block " + i + " must be stored raw", 0, flag & 0x8000);
+            assertTrue("block " + i + " must be marked LZO", (flag & 0x8000) != 0);
         }
+        // Even when a block grows, the container stays self-consistent and decodes exactly.
         assertTrue(BuzzUpload.isDialContainer(dial));
         assertArrayEquals(raw, unwrap(dial));
+    }
+
+    @Test public void noisyPhotoBackgroundShrinksEveryBlockBelow4096AndSetsBit15() {
+        byte[] template = new byte[WatchFaceBuilder.BACKGROUND_OFFSET
+                + WatchFaceBuilder.BACKGROUND_BYTES + 16];
+        Arrays.fill(template, (byte) 0x5a);
+        byte[] templateId = "00050201050040000000".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(templateId, 0, template, 0, templateId.length);
+
+        int pixels = WatchFaceBuilder.BACKGROUND_WIDTH * WatchFaceBuilder.BACKGROUND_HEIGHT;
+        int[] argb = new int[pixels];
+        Random rng = new Random(424242);
+        for (int i = 0; i < pixels; i++) {
+            argb[i] = 0xff000000 | rng.nextInt(0x1000000);
+        }
+
+        String dialId = WatchFaceBuilder.newDialId(template);
+        byte[] dial = WatchFaceBuilder.build(template, argb,
+                WatchFaceBuilder.BACKGROUND_WIDTH, WatchFaceBuilder.BACKGROUND_HEIGHT, dialId);
+        assertTrue(BuzzUpload.isDialContainer(dial));
+
+        int blocks = le16(dial, 24);
+        for (int i = 0; i < blocks; i++) {
+            int flag = le16(dial, 26 + 2 * i);
+            assertTrue("block " + i + " must be marked LZO", (flag & 0x8000) != 0);
+            int stored = flag & 0x7fff;
+            assertTrue("block " + i + " must fit below 4096 B, got " + stored,
+                    stored < WatchFaceBuilder.BLOCK_BYTES);
+        }
+
+        byte[] raw = unwrap(dial);
+        assertEquals(dialId, WatchFaceBuilder.readDialId(raw));
+        assertEquals((byte) 0x5a, raw[WatchFaceBuilder.BACKGROUND_OFFSET - 1]);
+        assertEquals((byte) 0x5a,
+                raw[WatchFaceBuilder.BACKGROUND_OFFSET + WatchFaceBuilder.BACKGROUND_BYTES]);
     }
 
     @Test public void backgroundIsWrittenAsLittleEndianRgb565() {
@@ -173,7 +209,8 @@ public class WatchFaceBuilderTest {
         String a = WatchFaceBuilder.newDialId(template);
         String b = WatchFaceBuilder.newDialId(template);
         assertEquals(WatchFaceBuilder.DIAL_ID_BYTES, a.length());
-        assertTrue("the device prefix is kept", a.startsWith("000502010500"));
+        assertTrue("the device prefix is kept", a.startsWith("00050201050040"));
+        assertTrue("must not reuse template id", !a.equals("00050201050040000000"));
         for (int i = 0; i < a.length(); i++) {
             char c = a.charAt(i);
             assertTrue("id must be decimal digits: " + a, c >= '0' && c <= '9');

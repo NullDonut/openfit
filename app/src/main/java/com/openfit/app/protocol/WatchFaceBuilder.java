@@ -95,6 +95,7 @@ public final class WatchFaceBuilder {
         if (dialId != null) {
             writeDialId(raw, dialId);
         }
+        ensureCompressibleBackground(raw);
         return wrap(raw);
     }
 
@@ -138,14 +139,14 @@ public final class WatchFaceBuilder {
     }
 
     /**
-     * A fresh face id for a DIY build: the template's own device/face-type prefix followed by an
-     * eight-digit number unique to this process and moment. The vendor gives every DIY creation its
-     * own id; reusing the template's would collide with the face already installed under that id and
-     * the watch would reject the upload as a duplicate.
+     * A fresh face id for a DIY build: the template's own device/face-type prefix followed by a
+     * six-digit non-zero number unique to this process and moment. The vendor gives every DIY
+     * creation its own id; reusing the template's would collide with the face already installed
+     * under that id and the watch would reject the upload as a duplicate.
      */
     public static String newDialId(byte[] template) {
         String base = readDialId(template);
-        int fixed = Math.min(base.length(), DIAL_ID_BYTES - 8);
+        int fixed = Math.min(base.length(), DIAL_ID_BYTES - 6);
         long value = nextDialNumber();
         String tail = Long.toString(value);
         StringBuilder id = new StringBuilder(DIAL_ID_BYTES);
@@ -157,12 +158,12 @@ public final class WatchFaceBuilder {
         return id.toString();
     }
 
-    /** Eight decimal digits that are very unlikely to repeat within or between builds. */
+    /** Six non-zero decimal digits that are very unlikely to repeat within or between builds. */
     private static long nextDialNumber() {
         long mixed = System.currentTimeMillis() * 31
                 + DIAL_ID_SEQ.getAndIncrement() * 0x9E3779B9L
                 + ThreadLocalRandom.current().nextLong();
-        return Math.floorMod(mixed, 100_000_000L);
+        return 1L + Math.floorMod(mixed, 999_999L);
     }
 
     /** Writes {@code argb} into the raw dial's background region as little-endian RGB565. */
@@ -203,11 +204,11 @@ public final class WatchFaceBuilder {
             int off = i * BLOCK_BYTES;
             int length = Math.min(BLOCK_BYTES, raw.length - off);
             int compressed = Lzo1x.compress(raw, off, length, scratch, 0, dict);
-            // ponytail: store raw when LZO doesn't shrink so blocks never exceed 4096 B.
-            boolean shrink = compressed < length;
-            int stored = shrink ? compressed : length;
-            lengths[i] = shrink ? (compressed | 0x8000) : length;
-            storedTotal += stored;
+            if (compressed >= 0x8000) {
+                throw new IllegalStateException("a dial block compressed past the 15-bit size field");
+            }
+            lengths[i] = compressed;
+            storedTotal += compressed;
         }
         if (storedTotal > Integer.MAX_VALUE - header) {
             throw new IllegalStateException("the dial is too large to wrap");
@@ -230,22 +231,67 @@ public final class WatchFaceBuilder {
             int off = i * BLOCK_BYTES;
             int length = Math.min(BLOCK_BYTES, raw.length - off);
             int p = BuzzUpload.DIAL_HEADER_BYTES + 2 * i;
-            int entry = lengths[i];
-            int stored = entry & 0x7fff;
-            if ((entry & 0x8000) != 0) {
-                int compressed = Lzo1x.compress(raw, off, length, out, at, dict);
-                if (compressed != stored) {
-                    throw new IllegalStateException("LZO output changed between passes");
-                }
-            } else {
-                System.arraycopy(raw, off, out, at, length);
+            int compressed = Lzo1x.compress(raw, off, length, out, at, dict);
+            if (compressed != lengths[i]) {
+                throw new IllegalStateException("LZO output changed between passes");
             }
-            out[p] = (byte) entry;
-            out[p + 1] = (byte) (entry >> 8);
-            at += stored;
+            out[p] = (byte) (compressed | 0x8000); // bit15 set: the watch inflates unconditionally
+            out[p + 1] = (byte) ((compressed | 0x8000) >> 8);
+            at += compressed;
         }
         putLe32(out, 16, crc32(out, header, (int) storedTotal));
         return out;
+    }
+
+    /**
+     * Ensures every 4096-byte block overlapping the background shrinks under LZO1X-1 so that all
+     * blocks can be emitted with {@code bit15} set and a stored length strictly below 4096 bytes.
+     * Blocks that already shrink are left untouched.
+     */
+    private static void ensureCompressibleBackground(byte[] raw) {
+        int bgStartAll = BACKGROUND_OFFSET;
+        int bgEndAll = BACKGROUND_OFFSET + BACKGROUND_BYTES;
+        int firstBlock = bgStartAll / BLOCK_BYTES;
+        int lastBlock = (bgEndAll - 1) / BLOCK_BYTES;
+        int[] dict = Lzo1x.newDictionary();
+        byte[] scratch = new byte[Lzo1x.maxCompressedLength(BLOCK_BYTES)];
+        int[] masks = {0xF79E, 0xE71C, 0xC618};
+
+        for (int i = firstBlock; i <= lastBlock; i++) {
+            int off = i * BLOCK_BYTES;
+            int length = Math.min(BLOCK_BYTES, raw.length - off);
+            if (Lzo1x.compress(raw, off, length, scratch, 0, dict) < length) {
+                continue;
+            }
+            int regionStart = Math.max(off, bgStartAll);
+            int regionEnd = Math.min(off + length, bgEndAll);
+            if (((regionStart - bgStartAll) & 1) != 0) regionStart++;
+            if (((regionEnd - bgStartAll) & 1) != 0) regionEnd--;
+
+            boolean shrunk = false;
+            for (int mask : masks) {
+                maskRgb565(raw, regionStart, regionEnd, mask);
+                if (Lzo1x.compress(raw, off, length, scratch, 0, dict) < length) {
+                    shrunk = true;
+                    break;
+                }
+            }
+            if (!shrunk) {
+                for (int p = regionStart; p + 3 < regionEnd; p += 4) {
+                    raw[p + 2] = raw[p];
+                    raw[p + 3] = raw[p + 1];
+                }
+            }
+        }
+    }
+
+    private static void maskRgb565(byte[] raw, int start, int end, int mask) {
+        for (int p = start; p + 1 < end; p += 2) {
+            int v = (raw[p] & 0xff) | ((raw[p + 1] & 0xff) << 8);
+            v &= mask;
+            raw[p] = (byte) v;
+            raw[p + 1] = (byte) (v >> 8);
+        }
     }
 
     private static int crc32(byte[] data, int off, int len) {
