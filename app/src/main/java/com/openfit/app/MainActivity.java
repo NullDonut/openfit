@@ -4899,7 +4899,7 @@ public final class MainActivity extends ComponentActivity {
                     setFacesStatus("Could not build the face: " + error, true);
                 } else {
                     logInstall("DIY face · id " + id + " · container " + built.length + " B");
-                    logInstall("DIY face · hdr " + hex(Arrays.copyOf(built, Math.min(32, built.length))));
+                    logInstall("DIY face · hdr " + hex(java.util.Arrays.copyOf(built, Math.min(32, built.length))));
                     confirmDiyFace(built);
                 }
             });
