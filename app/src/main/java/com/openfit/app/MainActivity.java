@@ -4884,8 +4884,7 @@ public final class MainActivity extends ComponentActivity {
             try {
                 byte[] template = loadDiyTemplate();
                 int[] argb = decodeDiyImage(uri);
-                // A fresh id, or the watch rejects the upload as a duplicate of the template's face.
-                dialId = WatchFaceBuilder.newDialId(template);
+                dialId = WatchFaceBuilder.readDialId(template);
                 container = WatchFaceBuilder.build(template, argb,
                         WatchFaceBuilder.BACKGROUND_WIDTH, WatchFaceBuilder.BACKGROUND_HEIGHT, dialId);
             } catch (IOException | SecurityException | OutOfMemoryError
@@ -4900,6 +4899,7 @@ public final class MainActivity extends ComponentActivity {
                     setFacesStatus("Could not build the face: " + error, true);
                 } else {
                     logInstall("DIY face · id " + id + " · container " + built.length + " B");
+                    logInstall("DIY face · hdr " + hex(Arrays.copyOf(built, Math.min(32, built.length))));
                     confirmDiyFace(built);
                 }
             });
