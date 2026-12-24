@@ -4975,42 +4975,35 @@ public final class MainActivity extends ComponentActivity {
 
     private void confirmDiyFace(byte[] template, int[] argb, String dialId) {
         String[] labels = {
-                "1. Orig wf3 + Zero CRC (only 8B changed)",
-                "2. Photo + Zero CRC (clean 320x385)",
-                "3. Photo + Vendor CRC (clean 320x385)",
-                "4. Photo + IEEE CRC32 (clean 320x385)"
+                "1. Orig wf3 + ONLY rawCrc=0",
+                "2. Orig wf3 + ONLY storedCrc=0",
+                "3. Orig wf3 + Vendor CRC (T0)",
+                "4. Orig wf3 + IEEE CRC32"
         };
         new AlertDialog.Builder(this)
-                .setTitle("Test 320x385 Buzz dial")
+                .setTitle("Pinpoint CRC check (wf3)")
                 .setItems(labels, (dialog, which) -> {
                     byte[] built;
                     try {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        try (InputStream in = getAssets().open("watchface/wf3_orig.bin")) {
+                            byte[] buf = new byte[16 * 1024];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        built = out.toByteArray();
                         if (which == 0) {
-                            ByteArrayOutputStream out = new ByteArrayOutputStream();
-                            try (InputStream in = getAssets().open("watchface/wf3_orig.bin")) {
-                                byte[] buf = new byte[16 * 1024];
-                                int n;
-                                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                            }
-                            built = out.toByteArray();
-                            // Zero ONLY rawCrc (8..11) and storedCrc (16..19).
                             for (int i = 8; i < 12; i++) built[i] = 0;
-                            for (int i = 16; i < 20; i++) built[i] = 0;
                         } else if (which == 1) {
-                            built = WatchFaceBuilder.build(template, argb,
-                                    WatchFaceBuilder.BACKGROUND_WIDTH,
-                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
-                                    dialId, WatchFaceBuilder.CRC_ZERO);
+                            for (int i = 16; i < 20; i++) built[i] = 0;
                         } else if (which == 2) {
-                            built = WatchFaceBuilder.build(template, argb,
-                                    WatchFaceBuilder.BACKGROUND_WIDTH,
-                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
-                                    dialId, WatchFaceBuilder.CRC_VENDOR);
+                            // LzoCrcUtils.getCRCNew32(wf3_raw) = 0xe9797dbc, stored = 0x25e0320e
+                            built[8] = (byte) 0xbc; built[9] = (byte) 0x7d; built[10] = (byte) 0x79; built[11] = (byte) 0xe9;
+                            built[16] = (byte) 0x0e; built[17] = (byte) 0x32; built[18] = (byte) 0xe0; built[19] = (byte) 0x25;
                         } else {
-                            built = WatchFaceBuilder.build(template, argb,
-                                    WatchFaceBuilder.BACKGROUND_WIDTH,
-                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
-                                    dialId, WatchFaceBuilder.CRC_IEEE);
+                            // IEEE CRC32(wf3_raw) = 0x34210a37, stored = 0xf392902e
+                            built[8] = (byte) 0x37; built[9] = (byte) 0x0a; built[10] = (byte) 0x21; built[11] = (byte) 0x34;
+                            built[16] = (byte) 0x2e; built[17] = (byte) 0x90; built[18] = (byte) 0x92; built[19] = (byte) 0xf3;
                         }
                     } catch (IOException | IllegalArgumentException | IllegalStateException e) {
                         setFacesStatus("Could not build the face: " + e.getMessage(), true);
