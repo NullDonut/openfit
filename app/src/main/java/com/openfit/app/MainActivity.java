@@ -4975,33 +4975,42 @@ public final class MainActivity extends ComponentActivity {
 
     private void confirmDiyFace(byte[] template, int[] argb, String dialId) {
         String[] labels = {
-                "1. Orig wf1 (exact bytes)",
-                "2. Orig wf1 + Zero CRC (only 8B changed)",
-                "3. Blank template + Vendor CRC",
-                "4. Blank template + IEEE CRC32"
+                "1. Orig wf3 + Zero CRC (only 8B changed)",
+                "2. Photo + Zero CRC (clean 320x385)",
+                "3. Photo + Vendor CRC (clean 320x385)",
+                "4. Photo + IEEE CRC32 (clean 320x385)"
         };
         new AlertDialog.Builder(this)
-                .setTitle("Isolate watch rejection")
+                .setTitle("Test 320x385 Buzz dial")
                 .setItems(labels, (dialog, which) -> {
                     byte[] built;
                     try {
-                        if (which == 0 || which == 1) {
+                        if (which == 0) {
                             ByteArrayOutputStream out = new ByteArrayOutputStream();
-                            try (InputStream in = getAssets().open("watchface/wf1_orig.bin")) {
+                            try (InputStream in = getAssets().open("watchface/wf3_orig.bin")) {
                                 byte[] buf = new byte[16 * 1024];
                                 int n;
                                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                             }
                             built = out.toByteArray();
-                            if (which == 1) {
-                                // Zero ONLY rawCrc (8..11) and storedCrc (16..19).
-                                for (int i = 8; i < 12; i++) built[i] = 0;
-                                for (int i = 16; i < 20; i++) built[i] = 0;
-                            }
+                            // Zero ONLY rawCrc (8..11) and storedCrc (16..19).
+                            for (int i = 8; i < 12; i++) built[i] = 0;
+                            for (int i = 16; i < 20; i++) built[i] = 0;
+                        } else if (which == 1) {
+                            built = WatchFaceBuilder.build(template, argb,
+                                    WatchFaceBuilder.BACKGROUND_WIDTH,
+                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
+                                    dialId, WatchFaceBuilder.CRC_ZERO);
                         } else if (which == 2) {
-                            built = WatchFaceBuilder.wrap(template, WatchFaceBuilder.CRC_VENDOR);
+                            built = WatchFaceBuilder.build(template, argb,
+                                    WatchFaceBuilder.BACKGROUND_WIDTH,
+                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
+                                    dialId, WatchFaceBuilder.CRC_VENDOR);
                         } else {
-                            built = WatchFaceBuilder.wrap(template, WatchFaceBuilder.CRC_IEEE);
+                            built = WatchFaceBuilder.build(template, argb,
+                                    WatchFaceBuilder.BACKGROUND_WIDTH,
+                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
+                                    dialId, WatchFaceBuilder.CRC_IEEE);
                         }
                     } catch (IOException | IllegalArgumentException | IllegalStateException e) {
                         setFacesStatus("Could not build the face: " + e.getMessage(), true);
