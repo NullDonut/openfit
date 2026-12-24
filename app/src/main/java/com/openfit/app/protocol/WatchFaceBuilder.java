@@ -2,6 +2,7 @@ package com.openfit.app.protocol;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.CRC32;
 
 /**
  * Builds a ZhBracelet "DIY" dial for the ColorFit Ultra Buzz from a bundled raw template plus a
@@ -59,6 +60,10 @@ public final class WatchFaceBuilder {
     public static final int BLOCK_BYTES = 4096;
     /** The face id is the 20 ASCII bytes at the start of the raw dial. */
     public static final int DIAL_ID_BYTES = 20;
+    /** Header CRC modes for {@link #wrap(byte[], int)}. */
+    public static final int CRC_VENDOR = 0;
+    public static final int CRC_ZERO = 1;
+    public static final int CRC_IEEE = 2;
     /** Counts DIY ids made in this process so two builds in the same millisecond still differ. */
     private static final AtomicInteger DIAL_ID_SEQ = new AtomicInteger();
 
@@ -119,6 +124,14 @@ public final class WatchFaceBuilder {
      * id field. A {@code null} id leaves the template's own id in place.
      */
     public static byte[] build(byte[] template, int[] argb, int width, int height, String dialId) {
+        return build(template, argb, width, height, dialId, CRC_VENDOR);
+    }
+
+    /**
+     * As {@link #build(byte[], int[], int, int, String)}, selecting the header CRC mode.
+     */
+    public static byte[] build(byte[] template, int[] argb, int width, int height,
+                               String dialId, int crcMode) {
         if (template == null || template.length < BACKGROUND_OFFSET + BACKGROUND_BYTES) {
             throw new IllegalArgumentException("the dial template is missing or truncated");
         }
@@ -135,7 +148,7 @@ public final class WatchFaceBuilder {
             writeDialId(raw, dialId);
         }
         ensureCompressibleBackground(raw);
-        return wrap(raw);
+        return wrap(raw, crcMode);
     }
 
     /**
@@ -229,6 +242,11 @@ public final class WatchFaceBuilder {
      * peak memory low on weak phones.
      */
     public static byte[] wrap(byte[] raw) {
+        return wrap(raw, CRC_VENDOR);
+    }
+
+    /** Wraps a raw dial using the selected header CRC mode ({@link #CRC_VENDOR}, {@link #CRC_ZERO}, or {@link #CRC_IEEE}). */
+    public static byte[] wrap(byte[] raw, int crcMode) {
         if (raw == null || raw.length == 0) {
             throw new IllegalArgumentException("the dial is empty");
         }
@@ -259,7 +277,7 @@ public final class WatchFaceBuilder {
         out[2] = (byte) 0xaf;
         out[3] = 0x02;
         putLe32(out, 4, raw.length);
-        putLe32(out, 8, dialCrc32(raw, 0, raw.length));
+        putLe32(out, 8, headerCrc(raw, 0, raw.length, crcMode));
         putLe32(out, 12, (int) storedTotal);
         putLe32(out, 20, 0);
         out[24] = (byte) blocks;
@@ -278,8 +296,18 @@ public final class WatchFaceBuilder {
             out[p + 1] = (byte) ((compressed | 0x8000) >> 8);
             at += compressed;
         }
-        putLe32(out, 16, dialCrc32(out, header, (int) storedTotal));
+        putLe32(out, 16, headerCrc(out, header, (int) storedTotal, crcMode));
         return out;
+    }
+
+    private static int headerCrc(byte[] data, int off, int len, int crcMode) {
+        if (crcMode == CRC_ZERO) return 0;
+        if (crcMode == CRC_IEEE) {
+            CRC32 crc = new CRC32();
+            crc.update(data, off, len);
+            return (int) crc.getValue();
+        }
+        return dialCrc32(data, off, len);
     }
 
     /**

@@ -4878,29 +4878,27 @@ public final class MainActivity extends ComponentActivity {
         setFacesStatus("Preparing the photo...", false);
         logPairing("DIY face · reading the photo");
         new Thread(() -> {
-            byte[] container = null;
+            byte[] templateData = null;
+            int[] pixels = null;
             String dialId = null;
             String failure = null;
             try {
-                byte[] template = loadDiyTemplate();
-                int[] argb = decodeDiyImage(uri);
-                dialId = WatchFaceBuilder.readDialId(template);
-                container = WatchFaceBuilder.build(template, argb,
-                        WatchFaceBuilder.BACKGROUND_WIDTH, WatchFaceBuilder.BACKGROUND_HEIGHT, dialId);
+                templateData = loadDiyTemplate();
+                pixels = decodeDiyImage(uri);
+                dialId = WatchFaceBuilder.readDialId(templateData);
             } catch (IOException | SecurityException | OutOfMemoryError
                     | IllegalArgumentException e) {
                 failure = e.getMessage() != null ? e.getMessage() : e.toString();
             }
-            final byte[] built = container;
+            final byte[] template = templateData;
+            final int[] argb = pixels;
             final String id = dialId;
             final String error = failure;
             runOnUiThread(() -> {
                 if (error != null) {
                     setFacesStatus("Could not build the face: " + error, true);
                 } else {
-                    logInstall("DIY face · id " + id + " · container " + built.length + " B");
-                    logInstall("DIY face · hdr " + hex(java.util.Arrays.copyOf(built, Math.min(32, built.length))));
-                    confirmDiyFace(built);
+                    confirmDiyFace(template, argb, id);
                 }
             });
         }, "diy-face-build").start();
@@ -4975,17 +4973,48 @@ public final class MainActivity extends ComponentActivity {
         return out;
     }
 
-    private void confirmDiyFace(byte[] container) {
+    private void confirmDiyFace(byte[] template, int[] argb, String dialId) {
+        String[] labels = {
+                "Photo + Zero CRC",
+                "Photo + IEEE CRC32",
+                "Photo + Vendor CRC (LzoCrcUtils)",
+                "Blank template + Zero CRC"
+        };
         new AlertDialog.Builder(this)
-                .setTitle("Create a face from this photo")
-                .setMessage("Use this photo as the face background and install it to the watch?\n\n"
-                        + "The dial keeps its own clock and date, and the watch installs this as a "
-                        + "new face, so this is reversible. The upload is "
-                        + readableSize(container.length)
-                        + "; keep the watch close and the app open until it finishes.")
+                .setTitle("Test DIY face variant")
+                .setItems(labels, (dialog, which) -> {
+                    byte[] built;
+                    try {
+                        if (which == 0) {
+                            built = WatchFaceBuilder.build(template, argb,
+                                    WatchFaceBuilder.BACKGROUND_WIDTH,
+                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
+                                    dialId, WatchFaceBuilder.CRC_ZERO);
+                        } else if (which == 1) {
+                            built = WatchFaceBuilder.build(template, argb,
+                                    WatchFaceBuilder.BACKGROUND_WIDTH,
+                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
+                                    dialId, WatchFaceBuilder.CRC_IEEE);
+                        } else if (which == 2) {
+                            built = WatchFaceBuilder.build(template, argb,
+                                    WatchFaceBuilder.BACKGROUND_WIDTH,
+                                    WatchFaceBuilder.BACKGROUND_HEIGHT,
+                                    dialId, WatchFaceBuilder.CRC_VENDOR);
+                        } else {
+                            built = WatchFaceBuilder.wrap(template, WatchFaceBuilder.CRC_ZERO);
+                        }
+                    } catch (IllegalArgumentException | IllegalStateException e) {
+                        setFacesStatus("Could not build the face: " + e.getMessage(), true);
+                        return;
+                    }
+                    logInstall("DIY face · " + labels[which] + " · id " + dialId
+                            + " · container " + built.length + " B");
+                    logInstall("DIY face · hdr "
+                            + hex(java.util.Arrays.copyOf(built, Math.min(32, built.length))));
+                    startBuzzUpload(built);
+                })
                 .setNegativeButton("Cancel", (dialog, which) ->
                         setFacesStatus("Face cancelled.", false))
-                .setPositiveButton("Apply", (dialog, which) -> startBuzzUpload(container))
                 .show();
     }
 
